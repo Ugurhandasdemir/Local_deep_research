@@ -1,16 +1,23 @@
+import os
+import sqlite3
+import traceback
+from datetime import datetime
+from typing import Any, Dict, List
+from urllib.parse import quote
+
 import chromadb
-from typing import Dict, Any, List
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_ollama import OllamaLLM
 from pydantic import BaseModel
-import os
-import base64
-import io
-import sqlite3
-from datetime import datetime
-from PyPDF2 import PdfReader
-from urllib.parse import quote
+
+from backend.ingestion.pdf_loader import (
+    PdfValidationError,
+    decode_pdf_base64,
+    extract_pdf_text,
+)
 from vector_indexes import index_document_for_all_scenarios, search_vector_index
 
 app = FastAPI()
@@ -28,6 +35,7 @@ DB_PATH = os.path.join(BASE_DIR, "DB", "chorame", "yerel_veritabani")
 PDF_UPLOAD_DIR = os.path.join(BASE_DIR, "data", "dataset_pdf")
 PDF_DB_PATH = os.path.join(BASE_DIR, "pdfs.db")
 
+
 class GirdiVerisi(BaseModel):
     input: str
     model: str = "nemotron-3-nano:4b"  # model identifier sent from client
@@ -35,20 +43,20 @@ class GirdiVerisi(BaseModel):
     db: str | None = None
     embedding: str | None = None
 
+
 class PDFMetniVerisi(BaseModel):
     pdf_metni: str
     pdf_adi: str = "Yüklenen PDF"
+
 
 class PDFBase64Verisi(BaseModel):
     pdf_base64: str
     pdf_adi: str = "Yüklenen PDF"
 
+
 os.makedirs(PDF_UPLOAD_DIR, exist_ok=True)
 
 COLLECTION_NAME = "dokumanlarim"
-
-from langchain_ollama import OllamaLLM
-from langchain_core.prompts import ChatPromptTemplate
 
 
 def safe_pdf_filename(filename: str) -> str:
@@ -85,7 +93,11 @@ def save_pdf_to_db(filename: str, content: bytes) -> None:
                 content = excluded.content,
                 uploaded_at = excluded.uploaded_at
             """,
-            (filename, sqlite3.Binary(content), datetime.now().isoformat(timespec="seconds")),
+            (
+                filename,
+                sqlite3.Binary(content),
+                datetime.now().isoformat(timespec="seconds"),
+            ),
         )
 
 
@@ -110,7 +122,12 @@ def get_pdf(filename: str):
     raise HTTPException(status_code=404, detail="PDF bulunamadı")
 
 
-def ollama(context_text: str, user_query: str = "", is_deep_research: bool = False, model_name: str = "nemotron-3-nano:4b") -> str:
+def ollama(
+    context_text: str,
+    user_query: str = "",
+    is_deep_research: bool = False,
+    model_name: str = "nemotron-3-nano:4b",
+) -> str:
     if is_deep_research:
         template_str = """
         System:
@@ -137,13 +154,14 @@ def ollama(context_text: str, user_query: str = "", is_deep_research: bool = Fal
     model = OllamaLLM(
         model=model_name,
         temperature=temp,
-        num_ctx=2048,       # varsayılan 32k yerine 2048 token — VRAM çok düşüyor
-        num_predict=512,    # cevap en fazla 512 token olsun
+        num_ctx=2048,  # varsayılan 32k yerine 2048 token — VRAM çok düşüyor
+        num_predict=512,  # cevap en fazla 512 token olsun
     )
     prompt = ChatPromptTemplate.from_template(template_str)
-    
+
     chain = prompt | model
     return chain.invoke(prompt_data)
+
 
 def get_collection():
     client = chromadb.PersistentClient(path=DB_PATH)
@@ -155,29 +173,42 @@ def get_collection():
         metadata={"hnsw:space": "cosine"},
     )
 
+
 def hnsw_vector_search(queries: List[str], top_k: int = 5):
     collection = get_collection()
 
     tum_sonuclar = []
 
     for q in queries:
-        results = collection.query(query_texts=[q], n_results=top_k, include=["documents", "metadatas", "distances"])
-        
-        if results['documents']:
-            for i, (doc, meta, dist) in enumerate(zip(
-                results["documents"][0],
-                results["metadatas"][0],
-                results["distances"][0]
-            ), 1):
+        results = collection.query(
+            query_texts=[q],
+            n_results=top_k,
+            include=["documents", "metadatas", "distances"],
+        )
+
+        if results["documents"]:
+            for i, (doc, meta, dist) in enumerate(
+                zip(
+                    results["documents"][0],
+                    results["metadatas"][0],
+                    results["distances"][0],
+                ),
+                1,
+            ):
                 sim = 1 - dist
-                print(f"  {i}. Benzerlik: {sim:.4f} | Dosya: {meta.get('filename')}", flush=True)
-                
-                tum_sonuclar.append({
-                    "sirasi": i,
-                    "dosya_adi": meta.get('filename'),
-                    "benzerlik": float(f"{sim:.4f}"),
-                    "metin": doc
-                })
+                print(
+                    f"  {i}. Benzerlik: {sim:.4f} | Dosya: {meta.get('filename')}",
+                    flush=True,
+                )
+
+                tum_sonuclar.append(
+                    {
+                        "sirasi": i,
+                        "dosya_adi": meta.get("filename"),
+                        "benzerlik": float(f"{sim:.4f}"),
+                        "metin": doc,
+                    }
+                )
 
     return tum_sonuclar
 
@@ -187,9 +218,9 @@ def upsert_default_chroma_chunks(pdf_adi: str, full_text: str) -> int:
 
     chunk_size = 3000
     chunks = [
-        full_text[i:i + chunk_size]
+        full_text[i : i + chunk_size]
         for i in range(0, len(full_text), chunk_size)
-        if full_text[i:i + chunk_size].strip()
+        if full_text[i : i + chunk_size].strip()
     ]
 
     if not chunks:
@@ -214,70 +245,65 @@ def pdf_processed_message(pdf_adi: str, index_results: List[Dict[str, Any]]) -> 
         return f"{pdf_adi} başarıyla işlendi"
     return f"{pdf_adi} başarıyla işlendi ({success_count}/{total_count} vektör indeks güncellendi)"
 
+
 @app.post("/ask/question/ai")
-def askQuestionAI(veri: GirdiVerisi) -> Dict[str, Any]: 
+def askQuestionAI(veri: GirdiVerisi) -> Dict[str, Any]:
     try:
         if not veri.input or not veri.input.strip():
-            return {
-                "status": "error",
-                "message": "Soru boş olamaz"
-            }
-        
+            return {"status": "error", "message": "Soru boş olamaz"}
+
         search_results = search_vector_index(
             veri.input,
             scenario=veri.scenario,
             db=veri.db,
             embedding=veri.embedding,
         )
-        
+
         if not search_results:
             print("! ChromaDB'de ilgili doküman bulunamadı", flush=True)
-            return {"status": "error", "message": "İlgili doküman bulunamadı. Lütfen PDF yükleyiniz."}
-
+            return {
+                "status": "error",
+                "message": "İlgili doküman bulunamadı. Lütfen PDF yükleyiniz.",
+            }
 
         context_for_ai = ""
         for res in search_results:
-            context_for_ai += f"\n--- DOSYA ADI: {res['dosya_adi']} ---\nİÇERİK: {res['metin']}\n"
+            context_for_ai += (
+                f"\n--- DOSYA ADI: {res['dosya_adi']} ---\nİÇERİK: {res['metin']}\n"
+            )
 
         final_report = ollama(
-            context_text=context_for_ai, 
-            user_query=veri.input, 
+            context_text=context_for_ai,
+            user_query=veri.input,
             is_deep_research=True,
-            model_name=veri.model
+            model_name=veri.model,
         )
 
         sources = []
         for res in search_results:
             filename = res["dosya_adi"] or ""
-            sources.append({
-                "file": filename,
-                "url": f"http://127.0.0.1:8000/pdfs/{quote(filename, safe='')}",
-                "score": res["benzerlik"],
-                "metin": res["metin"][:200]
-            })
+            sources.append(
+                {
+                    "file": filename,
+                    "url": f"http://127.0.0.1:8000/pdfs/{quote(filename, safe='')}",
+                    "score": res["benzerlik"],
+                    "metin": res["metin"][:200],
+                }
+            )
 
-        return {
-            "status": "success",
-            "aiResponse": final_report,
-            "sources": sources
-        }
+        return {"status": "success", "aiResponse": final_report, "sources": sources}
     except Exception as e:
-        return {
-            "status": "error",
-            "message": str(e)
-        }
+        return {"status": "error", "message": str(e)}
+
 
 @app.post("/ingest/pdf")
 async def ingestPdf(veri: PDFMetniVerisi) -> Dict[str, Any]:
     try:
         if not veri.pdf_metni or not veri.pdf_metni.strip():
-            return {
-                "status": "error",
-                "message": "PDF metni boş olamaz"
-            }
-        
+            return {"status": "error", "message": "PDF metni boş olamaz"}
+
         pdf_adi = safe_pdf_filename(veri.pdf_adi or "Yüklenen PDF.pdf")
-        
+
         chunks_added = upsert_default_chroma_chunks(pdf_adi, veri.pdf_metni)
         index_results = index_document_for_all_scenarios(pdf_adi, veri.pdf_metni)
 
@@ -287,200 +313,93 @@ async def ingestPdf(veri: PDFMetniVerisi) -> Dict[str, Any]:
             "document_name": pdf_adi,
             "chunks_added": chunks_added,
             "total_characters": len(veri.pdf_metni),
-            "index_results": index_results
+            "index_results": index_results,
         }
-        
+
     except Exception as e:
-        import traceback
         print(f"! PDF ingest hatası: {str(e)}", flush=True)
         print(traceback.format_exc(), flush=True)
-        return {
-            "status": "error",
-            "message": str(e)
-        }
-
-
-@app.post("/upload/pdf/base64")
-async def uploadPdfBase64(veri: PDFBase64Verisi) -> Dict[str, Any]:
-
-    try:
-        if not veri.pdf_base64 or not veri.pdf_base64.strip():
-            return {
-                "status": "error",
-                "message": "PDF base64 boş olamaz"
-            }
-        
-        pdf_adi = safe_pdf_filename(veri.pdf_adi or "Yüklenen PDF.pdf")
-
-        try:
-            pdf_bytes = base64.b64decode(veri.pdf_base64)
-            print(f"  Dosya boyutu: {len(pdf_bytes)} bytes", flush=True)
-        except Exception as decode_error:
-            return {
-                "status": "error",
-                "message": f"Base64 decode hatası: {decode_error}"
-            }
-
-        try:
-            file_path = os.path.join(PDF_UPLOAD_DIR, pdf_adi)
-            with open(file_path, "wb") as buffer:
-                buffer.write(pdf_bytes)
-            save_pdf_to_db(pdf_adi, pdf_bytes)
-        except Exception as save_error:
-            return {
-                "status": "error",
-                "message": f"PDF kaydetme hatası: {save_error}"
-            }
-        
-        try:
-            pdf_file = io.BytesIO(pdf_bytes)
-            pdf_reader = PdfReader(pdf_file)
-            page_count = len(pdf_reader.pages)
-            
-            
-            full_text = ""
-            for page_num, page in enumerate(pdf_reader.pages, 1):
-                try:
-                    text = page.extract_text()
-                    full_text += text + f"\n---PAGE {page_num}---\n"
-                    print(f"  Sayfa {page_num} çıkartıldı", flush=True)
-                except Exception as page_error:
-                    print(f"  ! Sayfa {page_num} çıkartılamadı: {page_error}", flush=True)
-            
-            if not full_text.strip():
-                return {
-                    "status": "error",
-                    "message": "PDF'den metin çıkarılamadı"
-                }
-            
-            
-        except Exception as extract_error:
-            return {
-                "status": "error",
-                "message": f"PDF metin çıkartma hatası: {extract_error}"
-            }
-        
-        try:
-            chunks_added = upsert_default_chroma_chunks(pdf_adi, full_text)
-            index_results = index_document_for_all_scenarios(pdf_adi, full_text)
-
-            return {
-                "status": "success",
-                "message": pdf_processed_message(pdf_adi, index_results),
-                "document_name": pdf_adi,
-                "chunks_added": chunks_added,
-                "total_characters": len(full_text),
-                "pages_processed": page_count,
-                "index_results": index_results
-            }
-
-        except Exception as index_error:
-            return {
-                "status": "error",
-                "message": f"Vektör DB ekleme hatası: {index_error}"
-            }
-        
-    except Exception as e:
-        import traceback
-        print(f"! PDF base64 upload hatası: {str(e)}", flush=True)
-        print(traceback.format_exc(), flush=True)
-        return {
-            "status": "error",
-            "message": str(e)
-        }
-
-
-@app.post("/upload/pdf")
-async def uploadPdf(file: UploadFile = File(...)) -> Dict[str, Any]:
-    try:
-        if not file or not file.filename:
-            return {"status": "error", "message": "Dosya seçilmedi"}
-            
-        if not file.filename.lower().endswith('.pdf'):
-            return {
-                "status": "error",
-                "message": "Sadece PDF dosyaları yüklenebilir"
-            }
-        
-        pdf_adi = safe_pdf_filename(file.filename)
-        file_path = os.path.join(PDF_UPLOAD_DIR, pdf_adi)
-        
-        
-        with open(file_path, "wb") as buffer:
-            contents = await file.read()
-            buffer.write(contents)
-        save_pdf_to_db(pdf_adi, contents)
-
-        try:
-            pdf_reader = PdfReader(io.BytesIO(contents))
-            page_count = len(pdf_reader.pages)
-            full_text = ""
-            for page_num, page in enumerate(pdf_reader.pages, 1):
-                text = page.extract_text()
-                full_text += text + f"\n---PAGE {page_num}---\n"
-
-            if not full_text.strip():
-                return {
-                    "status": "error",
-                    "message": "PDF kaydedildi ama metin çıkarılamadı",
-                    "filename": pdf_adi
-                }
-
-            chunks_added = upsert_default_chroma_chunks(pdf_adi, full_text)
-            index_results = index_document_for_all_scenarios(pdf_adi, full_text)
-        except Exception as index_error:
-            return {
-                "status": "error",
-                "message": f"PDF kaydedildi ama vektör DB ekleme hatası: {index_error}",
-                "filename": pdf_adi
-            }
-
-        return {
-            "status": "success",
-            "message": pdf_processed_message(pdf_adi, index_results),
-            "filename": pdf_adi,
-            "chunks_added": chunks_added,
-            "total_characters": len(full_text),
-            "pages_processed": page_count,
-            "index_results": index_results
-        }
-    except Exception as e:
-        import traceback
-        print(f"! PDF upload hatası: {str(e)}", flush=True)
-        print(traceback.format_exc(), flush=True)
-        return {
-            "status": "error",
-            "message": str(e)
-        }
+        return {"status": "error", "message": str(e)}
 
 
 @app.post("/normal/chat")
 async def normalChat(veri: GirdiVerisi) -> Dict[str, Any]:
     try:
         if not veri.input or not veri.input.strip():
-            return {
-                "status": "error",
-                "message": "input boş olamaz"
-            }
-        
-        
+            return {"status": "error", "message": "input boş olamaz"}
+
         summary_result = ollama(veri.input, model_name=veri.model)
-        
-        return {
-            "status": "success",
-            "summary": summary_result
-        }
-        
+
+        return {"status": "success", "summary": summary_result}
+
     except Exception as e:
         import traceback
+
         print(f"Hata: {str(e)}", flush=True)
         print(traceback.format_exc(), flush=True)
-        return {
-            "status": "error",
-            "message": str(e)
-        }
-    
-    
+        return {"status": "error", "message": str(e)}
+
+
+@app.post("/upload/pdf/base64")
+def uploadPdfBase64(veri: PDFBase64Verisi) -> Dict[str, Any]:
+    try:
+        pdf_adi = safe_pdf_filename(veri.pdf_adi or "Yüklenen PDF.pdf")
+        pdf_bytes = decode_pdf_base64(veri.pdf_base64)
+
+        return _store_and_index_pdf(pdf_adi=pdf_adi, pdf_bytes=pdf_bytes)
+
+    except HTTPException:
+        raise
+    except PdfValidationError as exc:
+        return {"status": "error", "message": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        print(f"Beklenmedik Hata! {exc}", flush=True)
+        print(traceback.format_exc(), flush=True)
+        return {"status": "error", "message": str(exc)}
+
+
+@app.post("/upload/pdf")
+def uploadPdf(file: UploadFile = File(...)) -> Dict[str, Any]:
+    try:
+        pdf_adi = safe_pdf_filename(file.filename or "Yüklenen PDF.pdf")
+        pdf_bytes = file.file.read()
+
+        return _store_and_index_pdf(pdf_adi=pdf_adi, pdf_bytes=pdf_bytes)
+    except HTTPException:
+        raise
+    except PdfValidationError as exc:
+        return {"status": "error", "message": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        print(f"Beklenmedik Hata! {exc}", flush=True)
+        print(traceback.format_exc(), flush=True)
+        return {"status": "error", "message": str(exc)}
+
+
+def _store_and_index_pdf(pdf_adi: str, pdf_bytes: bytes) -> Dict[str, Any]:
+    parsed = extract_pdf_text(pdf_bytes)
+
+    file_path = os.path.join(PDF_UPLOAD_DIR, pdf_adi)
+
+    with open(file_path, "wb") as f:
+        f.write(pdf_bytes)
+
+    save_pdf_to_db(pdf_adi, pdf_bytes)
+    chunks_added = upsert_default_chroma_chunks(pdf_adi, parsed.full_text)
+    index_results = index_document_for_all_scenarios(pdf_adi, parsed.full_text)
+
+    return {
+        "status": "success",
+        "message": pdf_processed_message(pdf_adi, index_results),
+        "document_name": pdf_adi,
+        "chunks_added": chunks_added,
+        "total_characters": len(parsed.full_text),
+        "pages_processed": parsed.page_count,
+        "extracted_pages": parsed.extracted_page_count,
+        "index_results": index_results,
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
