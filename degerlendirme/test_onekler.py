@@ -71,11 +71,13 @@ def test_yukle_ayarlari_jina_ve_magibu():
 
 # --- sözlüğün tamamı için tutarlılık (yeni model eklenince de çalışır) ---
 
-def test_altı_model_var():
+def test_sekiz_model_var():
     assert set(ONEKLER) == {
         "intfloat/multilingual-e5-base",
         "BAAI/bge-m3",
         "Qwen/Qwen3-Embedding-0.6B",
+        "Qwen/Qwen3-Embedding-4B",
+        "Qwen/Qwen3-Embedding-8B",
         "google/embeddinggemma-300m",
         "magibu/embeddingmagibu2",
         "jinaai/jina-embeddings-v3",
