@@ -1,7 +1,8 @@
 """Metinleri vektöre çevirir ve her sorgu için en benzer dokümanları bulur (Y-55, ADIM 3b).
 
 Durum: kodla(), dokuman_metni() ve ara() hazır ve sahte modelle test edildi (test_kodla_ara.py).
-kodla() gerçek bir SentenceTransformer ile henüz denenmedi (bu Mac'te kurulu değil, Colab'da denenecek).
+kodla() gerçek modelle de denendi: multilingual-e5-base, SciFact test nDCG@10 0,6939 (2026-12-19,
+sonuclar/y55-dogrulama.jsonl).
 
 Tarif kuralları (data/VERI-TARIFI.md §2): seed 42, doküman en çok 512 token, öneki ekle.
 Bağımlılık: sentence-transformers, numpy (requirements.txt'e bak).
