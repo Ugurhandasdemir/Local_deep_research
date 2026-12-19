@@ -38,6 +38,24 @@ ONEKLER = {
         "dokuman": None,
         "kaynak": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B",
     },
+    "Qwen/Qwen3-Embedding-4B": {
+        "yontem": "metin",
+        "sorgu": (
+            "Instruct: Given a web search query, "
+            "retrieve relevant passages that answer the query\nQuery:"
+        ),
+        "dokuman": None,
+        "kaynak": "https://huggingface.co/Qwen/Qwen3-Embedding-4B",
+    },
+    "Qwen/Qwen3-Embedding-8B": {
+        "yontem": "metin",
+        "sorgu": (
+            "Instruct: Given a web search query, "
+            "retrieve relevant passages that answer the query\nQuery:"
+        ),
+        "dokuman": None,
+        "kaynak": "https://huggingface.co/Qwen/Qwen3-Embedding-8B",
+    },
     # Kart örneği encode_query/encode_document kullanıyor. Kart girişli.
     "google/embeddinggemma-300m": {
         "yontem": "model",
