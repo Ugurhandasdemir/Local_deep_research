@@ -3,10 +3,13 @@ import os
 from lancedb.pydantic import LanceModel, Vector
 from lancedb.embeddings import get_registry
 
-db = lancedb.connect("<REPO_KOK>/DB/lanceDatabase/db")
+# Yol sabit değil; repo nereye klonlanırsa orada çalışsın (LDR_KOK ile geçersiz kılınır)
+REPO_KOK = os.environ.get("LDR_KOK", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+db = lancedb.connect(os.path.join(os.path.dirname(os.path.abspath(__file__)), "db"))
 func = get_registry().get("sentence-transformers").create(name="all-MiniLM-L6-v2", device="cuda")
 
-txt_dosya_yolu = '<REPO_KOK>/metin_dosyasi.txt'
+txt_dosya_yolu = os.path.join(REPO_KOK, "metin_dosyasi.txt")
 
 if not os.path.exists(txt_dosya_yolu):
     print(f"HATA: {txt_dosya_yolu} dosyası bulunamadı!")

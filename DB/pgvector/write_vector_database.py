@@ -4,14 +4,26 @@ import json
 import os
 import time
 
+# Yol sabit değil; repo nereye klonlanırsa orada çalışsın (LDR_KOK ile geçersiz kılınır)
+REPO_KOK = os.environ.get("LDR_KOK", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 # PostgreSQL bağlantısı
+
+def pg_sifresi():
+    """PostgreSQL şifresi koda yazılmaz, LDR_PG_SIFRE ortam değişkeninden okunur (.env.example)."""
+    sifre = os.environ.get("LDR_PG_SIFRE")
+    if not sifre:
+        # Bağlantı denemesinin içinde yutulmasın diye burada açıkça durduruyoruz.
+        raise SystemExit("LDR_PG_SIFRE ortam değişkeni tanımlı değil (.env.example'a bak)")
+    return sifre
+
 def connect_db():
     try:
         conn = psycopg2.connect(
             host="localhost",
             database="vector_db",
             user="postgres",
-            password="<PG_SIFRE>",
+            password=pg_sifresi(),
             port="5432"
         )
         return conn
@@ -114,7 +126,7 @@ def insert_documents(conn, veriler):
 # Ana fonksiyon
 def main():
     # JSON dosyasını oku
-    json_dosya_yolu = '<REPO_KOK>/metin_dosyasi.json'
+    json_dosya_yolu = os.path.join(REPO_KOK, "metin_dosyasi.json")
     
     if not os.path.exists(json_dosya_yolu):
         print(f"✗ HATA: {json_dosya_yolu} dosyası bulunamadı!")
@@ -180,10 +192,10 @@ def main():
         count = cursor.fetchone()[0]
         cursor.close()
         
-        print(f"\n📊 Tablo Bilgisi:")
-        print(f"   Tablo adı: documents")
+        print("\n📊 Tablo Bilgisi:")
+        print("   Tablo adı: documents")
         print(f"   Toplam kayıt: {count}")
-        print(f"✓ İşlem tamamlandı")
+        print("✓ İşlem tamamlandı")
             
     finally:
         conn.close()

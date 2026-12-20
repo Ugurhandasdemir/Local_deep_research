@@ -131,3 +131,25 @@ Thumbs.db
 # -----------------------------------------------------------------------------
 test_ui/
 test_uı/
+
+# -----------------------------------------------------------------------------
+# Kişisel ve yerel veri (2026-12-20 sağlık taraması): repoya girmez
+# -----------------------------------------------------------------------------
+.claude/settings.json
+.claude/settings.local.json
+.~lock.*
+# Telifli makale metinleri ve bunlardan türetilen sorular (lisans doğrulanmadı, Y-14)
+metin_dosyasi.json
+metin_dosyasi.txt
+CUSTOM_DATASET/metin_dosyasi.json
+CUSTOM_DATASET/squad_dataset.json
+# Yerel vektör veritabanı dosyaları (koddan yeniden üretilir)
+DB/lanceDatabase/db/
+DB/Qdrant/qdrant_storage/
+DB/milvus/*.db
+DB/milvus/.*.lock
+DB/chorame/yerel_veritabani/
+pdfs.db
+data/dataset_pdf/
+embeddings_cache/
+.worker_result_*.json
