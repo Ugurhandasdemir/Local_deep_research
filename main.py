@@ -6,9 +6,9 @@ from typing import Any, Dict, List
 from urllib.parse import quote
 
 import chromadb
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_ollama import OllamaLLM
 from pydantic import BaseModel
@@ -22,10 +22,33 @@ from vector_indexes import index_document_for_all_scenarios, search_vector_index
 
 app = FastAPI()
 
+# Basit erişim anahtarı (Y-20). LDR_API_ANAHTARI tanımlıysa her istek X-API-Key başlığıyla
+# gelmeli. Tanımlı değilse davranış eskisi gibi: yalnız yerelde (127.0.0.1) çalıştırırken uygun.
+API_ANAHTARI = os.environ.get("LDR_API_ANAHTARI", "")
+
+
+@app.middleware("http")
+async def api_anahtari_kontrol(request: Request, call_next):
+    # CORS ön kontrol isteği (OPTIONS) başlık taşımaz, onu geçiriyoruz.
+    if API_ANAHTARI and request.method != "OPTIONS":
+        if request.headers.get("X-API-Key") != API_ANAHTARI:
+            return JSONResponse(status_code=401, content={"detail": "Geçersiz ya da eksik API anahtarı"})
+    return await call_next(request)
+
+# Varsayılan yalnız yerel arayüz; başka kaynak için LDR_CORS_ORIGINS (virgüllü liste)
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get(
+        "LDR_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000"
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=CORS_ORIGINS,
+    # `*` ile kimlik bilgisi birlikte olmaz; uygulama cookie kullanmıyor
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -33,6 +56,8 @@ app.add_middleware(
 BASE_DIR = os.path.dirname(__file__)
 DB_PATH = os.path.join(BASE_DIR, "DB", "chorame", "yerel_veritabani")
 PDF_UPLOAD_DIR = os.path.join(BASE_DIR, "data", "dataset_pdf")
+# Büyük PDF'ler çözümlenmeden reddedilsin diye yükleme sınırı (LDR_MAKS_PDF_MB)
+MAKS_PDF_BAYT = int(os.environ.get("LDR_MAKS_PDF_MB", "50")) * 1024 * 1024
 PDF_DB_PATH = os.path.join(BASE_DIR, "pdfs.db")
 
 
@@ -376,6 +401,12 @@ def uploadPdf(file: UploadFile = File(...)) -> Dict[str, Any]:
 
 
 def _store_and_index_pdf(pdf_adi: str, pdf_bytes: bytes) -> Dict[str, Any]:
+    if len(pdf_bytes) > MAKS_PDF_BAYT:
+        raise PdfValidationError(
+            f"PDF çok büyük: {len(pdf_bytes) / (1024 * 1024):.1f} MB, "
+            f"sınır {MAKS_PDF_BAYT / (1024 * 1024):.0f} MB"
+        )
+
     parsed = extract_pdf_text(pdf_bytes)
 
     file_path = os.path.join(PDF_UPLOAD_DIR, pdf_adi)
@@ -402,4 +433,10 @@ def _store_and_index_pdf(pdf_adi: str, pdf_bytes: bytes) -> Dict[str, Any]:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    # Dışarı açmak (0.0.0.0) ve reload bilinçli seçim olsun diye ortam değişkenine bağlı
+    uvicorn.run(
+        "main:app",
+        host=os.environ.get("LDR_HOST", "127.0.0.1"),
+        port=8000,
+        reload=os.environ.get("LDR_RELOAD") == "1",
+    )
