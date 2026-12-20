@@ -8,8 +8,8 @@ import binascii
 import io
 from dataclasses import dataclass
 
-from PyPDF2 import PdfReader
-from PyPDF2.errors import PdfReadError
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
 
 # Bozuk Base64, PDF veya metinsiz PDF durumlarını tek bir özel hata (custom exception) altında toplar.

@@ -1,5 +1,7 @@
 import chromadb
 from chromadb.utils import embedding_functions
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_ollama import OllamaLLM
 
 
 def ollama(self, question: str) -> str:

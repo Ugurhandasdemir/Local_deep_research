@@ -1,5 +1,5 @@
-from typing import Dict, Any, List
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from typing import Dict, Any
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import chromadb

@@ -4,6 +4,9 @@ import json
 import os
 import time
 
+# Yol sabit değil; repo nereye klonlanırsa orada çalışsın (LDR_KOK ile geçersiz kılınır)
+REPO_KOK = os.environ.get("LDR_KOK", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 # Milvus client oluştur (yerel veritabanı)
 client = MilvusClient("milvus_demo.db")
 
@@ -13,8 +16,8 @@ print("✓ Milvus client oluşturuldu")
 try:
     client.drop_collection(collection_name="documents")
     print("✓ Eski collection silindi")
-except:
-    pass
+except Exception as e:
+    print(f"  ! Milvus eski collection silinemedi: {e}", flush=True)
 
 # Collection oluştur
 client.create_collection(
@@ -27,7 +30,7 @@ client.create_collection(
 print("✓ Collection oluşturuldu")
 
 # JSON dosyasını oku
-json_dosya_yolu = '/home/ugo/Documents/Python/bitirememe projesi/metin_dosyasi.json'
+json_dosya_yolu = os.path.join(REPO_KOK, "metin_dosyasi.json")
 
 if not os.path.exists(json_dosya_yolu):
     print(f"HATA: {json_dosya_yolu} dosyası bulunamadı!")
@@ -128,8 +131,8 @@ print(f"{'='*60}")
 
 # Collection bilgisi
 stats = client.get_collection_stats(collection_name="documents")
-print(f"\n📊 Collection Bilgisi:")
-print(f"   Collection adı: documents")
+print("\n📊 Collection Bilgisi:")
+print("   Collection adı: documents")
 print(f"   Toplam kayıt: {stats['row_count']}")
 
 print("✓ İşlem tamamlandı")

@@ -1,15 +1,25 @@
+import os
 import psycopg2
 from sentence_transformers import SentenceTransformer
 import time
 
 # PostgreSQL bağlantısı
+
+def pg_sifresi():
+    """PostgreSQL şifresi koda yazılmaz, LDR_PG_SIFRE ortam değişkeninden okunur (.env.example)."""
+    sifre = os.environ.get("LDR_PG_SIFRE")
+    if not sifre:
+        # Bağlantı denemesinin içinde yutulmasın diye burada açıkça durduruyoruz.
+        raise SystemExit("LDR_PG_SIFRE ortam değişkeni tanımlı değil (.env.example'a bak)")
+    return sifre
+
 def connect_db():
     try:
         conn = psycopg2.connect(
             host="localhost",
             database="vector_db",
             user="postgres",
-            password="yeni_sifre",
+            password=pg_sifresi(),
             port="5432",
             connect_timeout=10
         )

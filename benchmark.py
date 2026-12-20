@@ -143,7 +143,8 @@ warnings.filterwarnings("ignore")
 # ---------------------------------------------------------------
 # AYARLAR
 # ---------------------------------------------------------------
-BASE_DIR = "/home/ugo/Documents/Python/bitirememe projesi"
+# Yol sabit değil; repo nereye klonlanırsa orada çalışsın (başka yerden çalıştırmak için LDR_KOK)
+BASE_DIR = os.environ.get("LDR_KOK", os.path.dirname(os.path.abspath(__file__)))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 DB_DIR = os.path.join(BASE_DIR, "DB")
 DATA_FILE = os.path.join(BASE_DIR, "CUSTOM_DATASET", "metin_dosyasi.json")
@@ -262,8 +263,8 @@ def free_memory():
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
             torch.cuda.synchronize()
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  ! GPU bellek temizleme basarisiz: {e}", flush=True)
 
 
 def print_header(title):
@@ -425,8 +426,8 @@ def encode_with_fallback(cfg, texts_list, show_progress=True):
         if max_seq:
             try:
                 m.max_seq_length = int(max_seq)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  ! max_seq_length ayarlanamadi: {e}", flush=True)
         return m
 
     def _encode_all(m, b):
@@ -458,8 +459,8 @@ def encode_with_fallback(cfg, texts_list, show_progress=True):
             logger.warning(f"CUDA OOM batch={cur_batch}: {e}. Batch yariya inip tekrar.")
             try:
                 del model
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  ! model bellekten silinemedi: {e}", flush=True)
             free_memory()
             if cur_batch == 1:
                 break
@@ -547,8 +548,8 @@ def write_to_qdrant(model_key, docs, embeddings):
     collection = f"docs_{model_key}"
     try:
         client.delete_collection(collection)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  ! Qdrant eski collection silinemedi ({collection}): {e}", flush=True)
     t0 = time.time()
     client.create_collection(
         collection_name=collection,
@@ -618,8 +619,8 @@ def write_to_weaviate(model_key, docs, embeddings):
         collection_name = f"Docs_{model_key}"
         try:
             client.collections.delete(collection_name)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  ! Weaviate eski collection silinemedi ({collection_name}): {e}", flush=True)
         t0 = time.time()
         col = client.collections.create(
             name=collection_name,
@@ -686,8 +687,8 @@ def qual_write_qdrant(model_key, corpus, embeddings):
     collection = f"docs_qual_{model_key}"
     try:
         client.delete_collection(collection)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  ! Qdrant qual collection silinemedi ({collection}): {e}", flush=True)
     t0 = time.time()
     client.create_collection(
         collection_name=collection,
@@ -760,8 +761,8 @@ def qual_write_weaviate(model_key, corpus, embeddings):
         collection_name = f"DocsQual_{model_key}"
         try:
             client.collections.delete(collection_name)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  ! Weaviate qual collection silinemedi ({collection_name}): {e}", flush=True)
         t0 = time.time()
         col = client.collections.create(
             name=collection_name,
@@ -1058,13 +1059,13 @@ def worker_main(args):
         try:
             if _proc is not None:
                 ram_mb = _proc.memory_info().rss / (1024 * 1024)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  ! RAM olcumu basarisiz: {e}", flush=True)
         try:
             if torch is not None and torch.cuda.is_available():
                 vram_gb = torch.cuda.max_memory_allocated() / 1e9
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  ! VRAM olcumu basarisiz: {e}", flush=True)
         return ram_mb, vram_gb
 
     cp = cache_paths(args.model, args.mode)
@@ -1270,8 +1271,8 @@ def spawn_worker(phase, model, mode, db=None):
         res = json.load(f)
     try:
         os.remove(result_file)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  ! sonuc dosyasi silinemedi ({result_file}): {e}", flush=True)
     if proc.returncode != 0 and res.get("status") == "ok":
         res["warning"] = f"subprocess returncode={proc.returncode}"
     return res

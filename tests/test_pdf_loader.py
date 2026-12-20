@@ -2,7 +2,7 @@ import base64
 import io
 
 import pytest
-from PyPDF2 import PdfWriter
+from pypdf import PdfWriter
 
 from backend.ingestion import pdf_loader
 from backend.ingestion.pdf_loader import (

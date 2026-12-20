@@ -4,6 +4,9 @@ from sentence_transformers import SentenceTransformer
 import json
 import os
 
+# Yol sabit değil; repo nereye klonlanırsa orada çalışsın (LDR_KOK ile geçersiz kılınır)
+REPO_KOK = os.environ.get("LDR_KOK", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 # Qdrant client oluştur
 client = QdrantClient(host="localhost", port=6333)
 
@@ -17,7 +20,7 @@ client.recreate_collection(
 )
 
 # JSON dosyasını oku
-json_dosya_yolu = '/home/ugo/Documents/Python/bitirememe projesi/metin_dosyasi.json'
+json_dosya_yolu = os.path.join(REPO_KOK, "metin_dosyasi.json")
 
 if not os.path.exists(json_dosya_yolu):
     print(f"HATA: {json_dosya_yolu} dosyası bulunamadı!")

@@ -4,6 +4,9 @@ import os
 import json
 import time
 
+# Yol sabit değil; repo nereye klonlanırsa orada çalışsın (LDR_KOK ile geçersiz kılınır)
+REPO_KOK = os.environ.get("LDR_KOK", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 client = chromadb.PersistentClient(path="./yerel_veritabani")
 
 ef = embedding_functions.SentenceTransformerEmbeddingFunction(
@@ -15,7 +18,7 @@ collection = client.get_or_create_collection(
     embedding_function=ef
 )
 
-json_dosya_yolu = '/home/ugo/Documents/Python/bitirememe projesi/metin_dosyasi.json'
+json_dosya_yolu = os.path.join(REPO_KOK, "metin_dosyasi.json")
 
 if not os.path.exists(json_dosya_yolu):
     print(f"HATA: {json_dosya_yolu} dosyası bulunamadı!")
@@ -101,6 +104,6 @@ print(f"✓ Toplam ekleme zamanı: {insert_time:.2f}s")
 print(f"{'='*60}")
 
 # Koleksiyon bilgisi
-print(f"\n📊 Koleksiyon Bilgisi:")
+print("\n📊 Koleksiyon Bilgisi:")
 print(f"   Koleksiyon adı: {collection.name}")
 print(f"   Toplam kayıt: {collection.count()}")

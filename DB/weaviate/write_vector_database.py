@@ -5,6 +5,9 @@ import json
 import os
 import time
 
+# Yol sabit değil; repo nereye klonlanırsa orada çalışsın (LDR_KOK ile geçersiz kılınır)
+REPO_KOK = os.environ.get("LDR_KOK", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 # Weaviate'e bağlan
 client = weaviate.connect_to_local()
 
@@ -14,8 +17,8 @@ print("✓ Weaviate'e bağlanıldı")
 try:
     client.collections.delete("Documents")
     print("✓ Eski collection silindi")
-except:
-    pass
+except Exception as e:
+    print(f"  ! Weaviate eski collection silinemedi: {e}", flush=True)
 
 # Collection oluştur
 client.collections.create(
@@ -33,7 +36,7 @@ client.collections.create(
 print("✓ Collection oluşturuldu")
 
 # JSON dosyasını oku
-json_dosya_yolu = '/home/ugo/Documents/Python/bitirememe projesi/metin_dosyasi.json'
+json_dosya_yolu = os.path.join(REPO_KOK, "metin_dosyasi.json")
 
 if not os.path.exists(json_dosya_yolu):
     print(f"HATA: {json_dosya_yolu} dosyası bulunamadı!")
@@ -132,8 +135,8 @@ print(f"{'='*60}")
 
 # Collection bilgisi
 agg = collection.aggregate.over_all(total_count=True)
-print(f"\n📊 Collection Bilgisi:")
-print(f"   Collection adı: Documents")
+print("\n📊 Collection Bilgisi:")
+print("   Collection adı: Documents")
 print(f"   Toplam kayıt: {agg.total_count}")
 
 client.close()
