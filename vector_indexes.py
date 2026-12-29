@@ -1,5 +1,6 @@
 import hashlib
 import os
+import traceback
 import uuid
 from functools import lru_cache
 from typing import Any
@@ -125,17 +126,30 @@ def index_document_for_all_scenarios(filename: str, full_text: str) -> list[dict
         return [{"scenario": "all", "status": "skipped", "message": "Metin parçası üretilemedi"}]
 
     by_model: dict[str, list[list[float]]] = {}
+    encode_errors: dict[str, Exception] = {}
     results = []
     for target in scenario_targets():
         model_key = target["embedding"]
-        if model_key not in by_model:
-            by_model[model_key] = _encode(model_key, chunks)
+        if model_key not in by_model and model_key not in encode_errors:
+            try:
+                by_model[model_key] = _encode(model_key, chunks)
+            except Exception as exc:
+                # Hata da saklanır: bozuk model her hedefte yeniden yüklenmesin.
+                encode_errors[model_key] = exc
+                print(f"! Gömme hatası ({model_key}): {exc}", flush=True)
+                print(traceback.format_exc(), flush=True)
+        if model_key in encode_errors:
+            results.append({**target, "status": "error", "message": str(encode_errors[model_key])})
+            continue
 
         try:
             count = index_document_for_config(filename, chunks, by_model[model_key], target)
             results.append({**target, "status": "success", "chunks": count})
         except Exception as exc:
             results.append({**target, "status": "error", "message": str(exc)})
+    # Hiçbir model çalışmadıysa uç "success" dönmesin: hata eskisi gibi fırlar.
+    if encode_errors and not by_model:
+        raise next(iter(encode_errors.values()))
     return results
 
 
