@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Any, Dict, List
 from urllib.parse import quote
 
-import chromadb
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -32,8 +31,11 @@ async def api_anahtari_kontrol(request: Request, call_next):
     # CORS ön kontrol isteği (OPTIONS) başlık taşımaz, onu geçiriyoruz.
     if API_ANAHTARI and request.method != "OPTIONS":
         if request.headers.get("X-API-Key") != API_ANAHTARI:
-            return JSONResponse(status_code=401, content={"detail": "Geçersiz ya da eksik API anahtarı"})
+            return JSONResponse(
+                status_code=401, content={"detail": "Geçersiz ya da eksik API anahtarı"}
+            )
     return await call_next(request)
+
 
 # Varsayılan yalnız yerel arayüz; başka kaynak için LDR_CORS_ORIGINS (virgüllü liste)
 CORS_ORIGINS = [
@@ -54,7 +56,6 @@ app.add_middleware(
 )
 
 BASE_DIR = os.path.dirname(__file__)
-DB_PATH = os.path.join(BASE_DIR, "DB", "chorame", "yerel_veritabani")
 PDF_UPLOAD_DIR = os.path.join(BASE_DIR, "data", "dataset_pdf")
 # Büyük PDF'ler çözümlenmeden reddedilsin diye yükleme sınırı (LDR_MAKS_PDF_MB)
 MAKS_PDF_BAYT = int(os.environ.get("LDR_MAKS_PDF_MB", "50")) * 1024 * 1024
@@ -80,8 +81,6 @@ class PDFBase64Verisi(BaseModel):
 
 
 os.makedirs(PDF_UPLOAD_DIR, exist_ok=True)
-
-COLLECTION_NAME = "dokumanlarim"
 
 
 def safe_pdf_filename(filename: str) -> str:
@@ -188,80 +187,6 @@ def ollama(
     return chain.invoke(prompt_data)
 
 
-def get_collection():
-    client = chromadb.PersistentClient(path=DB_PATH)
-
-    # Mevcut koleksiyon Chroma'nın default embedding ayarıyla kaydedilmiş.
-    # Burada yeni embedding_function vermek ChromaDB'de config conflict hatası üretir.
-    return client.get_or_create_collection(
-        name=COLLECTION_NAME,
-        metadata={"hnsw:space": "cosine"},
-    )
-
-
-def hnsw_vector_search(queries: List[str], top_k: int = 5):
-    collection = get_collection()
-
-    tum_sonuclar = []
-
-    for q in queries:
-        results = collection.query(
-            query_texts=[q],
-            n_results=top_k,
-            include=["documents", "metadatas", "distances"],
-        )
-
-        if results["documents"]:
-            for i, (doc, meta, dist) in enumerate(
-                zip(
-                    results["documents"][0],
-                    results["metadatas"][0],
-                    results["distances"][0],
-                ),
-                1,
-            ):
-                sim = 1 - dist
-                print(
-                    f"  {i}. Benzerlik: {sim:.4f} | Dosya: {meta.get('filename')}",
-                    flush=True,
-                )
-
-                tum_sonuclar.append(
-                    {
-                        "sirasi": i,
-                        "dosya_adi": meta.get("filename"),
-                        "benzerlik": float(f"{sim:.4f}"),
-                        "metin": doc,
-                    }
-                )
-
-    return tum_sonuclar
-
-
-def upsert_default_chroma_chunks(pdf_adi: str, full_text: str) -> int:
-    collection = get_collection()
-
-    chunk_size = 3000
-    chunks = [
-        full_text[i : i + chunk_size]
-        for i in range(0, len(full_text), chunk_size)
-        if full_text[i : i + chunk_size].strip()
-    ]
-
-    if not chunks:
-        return 0
-
-    collection.upsert(
-        documents=chunks,
-        metadatas=[
-            {"filename": pdf_adi, "source": pdf_adi, "chunk": idx, "origin": "upload"}
-            for idx in range(1, len(chunks) + 1)
-        ],
-        ids=[f"default:{pdf_adi}:{idx}" for idx in range(1, len(chunks) + 1)],
-    )
-    return len(chunks)
-
-
 def pdf_processed_message(pdf_adi: str, index_results: List[Dict[str, Any]]) -> str:
     targets = [r for r in index_results if r.get("scenario") != "all"]
     success_count = sum(1 for r in targets if r.get("status") == "success")
@@ -269,6 +194,17 @@ def pdf_processed_message(pdf_adi: str, index_results: List[Dict[str, Any]]) -> 
     if not total_count:
         return f"{pdf_adi} başarıyla işlendi"
     return f"{pdf_adi} başarıyla işlendi ({success_count}/{total_count} vektör indeks güncellendi)"
+
+
+def count_indexed_chunks(index_results: List[Dict[str, Any]]) -> int:
+    """Veritabanına eklenen chunk sayısı"""
+    max_chunks = 0
+    for result in index_results:
+        if result.get("status") == "success":
+            chunks = result.get("chunks") or 0
+            max_chunks = max(max_chunks, chunks)
+
+    return max_chunks
 
 
 @app.post("/ask/question/ai")
@@ -329,8 +265,8 @@ async def ingestPdf(veri: PDFMetniVerisi) -> Dict[str, Any]:
 
         pdf_adi = safe_pdf_filename(veri.pdf_adi or "Yüklenen PDF.pdf")
 
-        chunks_added = upsert_default_chroma_chunks(pdf_adi, veri.pdf_metni)
         index_results = index_document_for_all_scenarios(pdf_adi, veri.pdf_metni)
+        chunks_added = count_indexed_chunks(index_results)
 
         return {
             "status": "success",
@@ -415,8 +351,8 @@ def _store_and_index_pdf(pdf_adi: str, pdf_bytes: bytes) -> Dict[str, Any]:
         f.write(pdf_bytes)
 
     save_pdf_to_db(pdf_adi, pdf_bytes)
-    chunks_added = upsert_default_chroma_chunks(pdf_adi, parsed.full_text)
     index_results = index_document_for_all_scenarios(pdf_adi, parsed.full_text)
+    chunks_added = count_indexed_chunks(index_results)
 
     return {
         "status": "success",
