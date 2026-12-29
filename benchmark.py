@@ -482,6 +482,8 @@ def compute_quality_metrics(retrieved_ids_list, gt_list, ks=(1, 10, 100)):
     n = len(retrieved_ids_list)
     if n == 0:
         return {}
+    # Aynı kimlik listede tekrar edebilir (ör. parçalı indeks); ilk sırasında bir kez sayılır.
+    retrieved_ids_list = [list(dict.fromkeys(r)) for r in retrieved_ids_list]
     out = {}
     for k in ks:
         hits = 0.0
