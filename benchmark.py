@@ -412,7 +412,8 @@ def encode_with_fallback(cfg, texts_list, show_progress=True):
       - cfg: MODELS[key] (path, dim, optional: device, batch, max_seq_len)
       - texts_list: [list[str], list[str], ...]  birden fazla grup
     Donen: aynı sirada [np.ndarray, ...] + kullanilan device + batch.
-    OOM (CUDA) yakalanirsa CPU'ya dusup yeniden dener.
+    OOM (CUDA) yakalanirsa batch yariya inip yeniden denenir. Batch 1'de de
+    sigmazsa CPU'ya gecip bastan dener. Donen cihaz sonuca da yazilir.
     """
     from sentence_transformers import SentenceTransformer
     import torch
@@ -448,6 +449,7 @@ def encode_with_fallback(cfg, texts_list, show_progress=True):
     last_err = None
     out = None
     while cur_batch >= 1:
+        model = None
         try:
             model = _load(device)
             out = _encode_all(model, cur_batch)
@@ -455,20 +457,22 @@ def encode_with_fallback(cfg, texts_list, show_progress=True):
             free_memory()
             return out, device, cur_batch
         except torch.cuda.OutOfMemoryError as e:
-            last_err = e
-            logger.warning(f"CUDA OOM batch={cur_batch}: {e}. Batch yariya inip tekrar.")
-            try:
-                del model
-            except Exception as e:
-                print(f"  ! model bellekten silinemedi: {e}", flush=True)
-            free_memory()
-            if cur_batch == 1:
-                break
-            cur_batch = max(1, cur_batch // 2)
+            last_err = str(e)  # hata nesnesi saklanirsa model bellekte kalir
+            logger.warning(f"CUDA OOM batch={cur_batch}: {e}")
         except Exception as e:
             logger.exception(f"Encode hata: {e}")
             free_memory()
             raise
+        # except blogunun disinda: hata nesnesi silindi, model gercekten birakilabilir
+        model = None
+        free_memory()
+        if cur_batch > 1:
+            cur_batch //= 2
+        elif device != "cpu":
+            logger.warning("GPU'da batch=1 de sigmadi; CPU'ya geciliyor (cok daha yavas).")
+            device, cur_batch = "cpu", batch
+        else:
+            break
     raise RuntimeError(f"CUDA OOM batch=1'de bile cozulemedi: {last_err}")
 
 
@@ -1093,7 +1097,8 @@ def worker_main(args):
                     "model": args.model,
                     "mode": args.mode,
                 }, f, ensure_ascii=False)
-            result = {"status": "ok", "dim": int(doc_embs.shape[1]), "doc_count": len(docs)}
+            result = {"status": "ok", "dim": int(doc_embs.shape[1]), "doc_count": len(docs),
+                      "device": used_dev}
 
         elif args.phase == "write":
             embeddings = np.load(cp["docs"]).tolist()
@@ -1135,7 +1140,8 @@ def worker_main(args):
                     "model": args.model,
                 }, f, ensure_ascii=False)
             result = {"status": "ok", "dim": int(corpus_embs.shape[1]),
-                      "corpus_count": len(corpus), "query_count": len(queries)}
+                      "corpus_count": len(corpus), "query_count": len(queries),
+                      "device": used_dev}
 
         elif args.phase == "write_qual":
             qp = qual_cache_paths(args.model)
@@ -1356,7 +1362,9 @@ def orchestrate(mode, reset=False):
             encode_peaks[model_key] = {
                 "peak_ram_mb": r.get("peak_ram_mb", 0.0),
                 "peak_vram_gb": r.get("peak_vram_gb", 0.0),
+                "device": r.get("device"),
             }
+            save_json(results)  # kosu yarida kesilirse cihaz bilgisi kaybolmasin
         else:
             logger.info(f"[{model_key}] embedding cache hit")
 
@@ -1435,7 +1443,9 @@ def orchestrate(mode, reset=False):
             encode_qual_peaks[model_key] = {
                 "peak_ram_mb": r.get("peak_ram_mb", 0.0),
                 "peak_vram_gb": r.get("peak_vram_gb", 0.0),
+                "device": r.get("device"),
             }
+            save_json(results)  # kosu yarida kesilirse cihaz bilgisi kaybolmasin
             logger.info(f"[{model_key}] encode_qual OK corpus={r.get('corpus_count')} q={r.get('query_count')}")
         else:
             if pending_qwrites or pending_qsearch:
