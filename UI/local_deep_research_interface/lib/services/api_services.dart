@@ -80,6 +80,13 @@ class ApiService {
 
       if (response.statusCode == 200) {
         final jsonResponse = jsonDecode(response.body);
+        // Sunucu işleme hatasını da 200 ile döner, asıl sonuç status alanında.
+        if (jsonResponse['status'] != 'success') {
+          return {
+            "status": "error",
+            "message": jsonResponse['message'] ?? "PDF işlenemedi",
+          };
+        }
         return {
           "status": "success",
           "message": jsonResponse['message'] ?? "PDF işlendi",
