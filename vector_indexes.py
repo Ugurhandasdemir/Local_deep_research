@@ -36,8 +36,11 @@ def resolve_config(
     db: str | None = None,
     embedding: str | None = None,
 ) -> dict[str, str]:
-    scenario_key = (scenario or "balanced").strip()
-    cfg = dict(SCENARIOS.get(scenario_key, SCENARIOS["balanced"]))
+    # Senaryo verilmezse "balanced"; harf farkı önemsenmez, bilinmeyen ad hata verir.
+    scenario_key = (scenario or "balanced").strip().lower()
+    if scenario_key not in SCENARIOS:
+        raise ValueError(f"Desteklenmeyen senaryo: {scenario}")
+    cfg = dict(SCENARIOS[scenario_key])
 
     if db:
         cfg["db"] = db.strip().lower()
