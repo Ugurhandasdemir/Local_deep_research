@@ -187,13 +187,19 @@ def ollama(
     return chain.invoke(prompt_data)
 
 
-def pdf_processed_message(pdf_adi: str, index_results: List[Dict[str, Any]]) -> str:
+def pdf_index_outcome(pdf_adi: str, index_results: List[Dict[str, Any]]) -> tuple[str, str]:
+    """İndeksleme sonucundan yanıtın (status, message) ikilisini üretir."""
+    # "all" satırı bir hedef değil, belgeden hiç parça çıkmadığını bildirir.
     targets = [r for r in index_results if r.get("scenario") != "all"]
+    if not targets:
+        return "error", f"{pdf_adi} indekslenemedi: metin çok kısa, parça üretilemedi"
+
     success_count = sum(1 for r in targets if r.get("status") == "success")
-    total_count = len(targets)
-    if not total_count:
-        return f"{pdf_adi} başarıyla işlendi"
-    return f"{pdf_adi} başarıyla işlendi ({success_count}/{total_count} vektör indeks güncellendi)"
+    oran = f"{success_count}/{len(targets)} vektör indeks güncellendi"
+    # Hiçbir indekse yazılamayan belge aramada bulunamaz, başarı sayılmaz.
+    if not success_count:
+        return "error", f"{pdf_adi} indekslenemedi ({oran})"
+    return "success", f"{pdf_adi} başarıyla işlendi ({oran})"
 
 
 def count_indexed_chunks(index_results: List[Dict[str, Any]]) -> int:
@@ -267,10 +273,11 @@ async def ingestPdf(veri: PDFMetniVerisi) -> Dict[str, Any]:
 
         index_results = index_document_for_all_scenarios(pdf_adi, veri.pdf_metni)
         chunks_added = count_indexed_chunks(index_results)
+        status, message = pdf_index_outcome(pdf_adi, index_results)
 
         return {
-            "status": "success",
-            "message": pdf_processed_message(pdf_adi, index_results),
+            "status": status,
+            "message": message,
             "document_name": pdf_adi,
             "chunks_added": chunks_added,
             "total_characters": len(veri.pdf_metni),
@@ -353,10 +360,11 @@ def _store_and_index_pdf(pdf_adi: str, pdf_bytes: bytes) -> Dict[str, Any]:
     save_pdf_to_db(pdf_adi, pdf_bytes)
     index_results = index_document_for_all_scenarios(pdf_adi, parsed.full_text)
     chunks_added = count_indexed_chunks(index_results)
+    status, message = pdf_index_outcome(pdf_adi, index_results)
 
     return {
-        "status": "success",
-        "message": pdf_processed_message(pdf_adi, index_results),
+        "status": status,
+        "message": message,
         "document_name": pdf_adi,
         "chunks_added": chunks_added,
         "total_characters": len(parsed.full_text),
